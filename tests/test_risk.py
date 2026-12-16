@@ -459,6 +459,12 @@ class V1Checks(unittest.TestCase):
         res = check.check([buy("KO", 100)], v1(paper=False), today=V1_TODAY)
         self.assertIn("LIVE", res["warnings"][0])
 
+    def test_a_zero_loss_cap_warns_in_day_trade_mode(self):
+        res = check.check([buy("KO", 100)], v1(require_stop=True, max_loss_per_trade_usd=0), today=V1_TODAY)
+        self.assertTrue(any("NO max loss limit" in w for w in res["warnings"]))
+        res = check.check([buy("KO", 100)], v1(), today=V1_TODAY)           # v1: stops off, 0 is intended
+        self.assertFalse(any("NO max loss limit" in w for w in res["warnings"]))
+
 
 class Cli(unittest.TestCase):
     def test_prices_file_freshness(self):

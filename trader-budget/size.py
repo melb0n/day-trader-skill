@@ -32,9 +32,13 @@ min_reward_risk (the price ran toward the target since the plan).
 Weights mode (kept from v1, no longer the headline): split a budget across a
 list of stocks by weight.
 
-    python3 size.py --weights AAPL=22.04,AXP=17.14,GOOGL=12.62,KO=10.86,BAC=9.20
-    python3 size.py --targets my-weights.json --budget 5000 --write
+    python3 size.py --weights AAPL=22.04,AXP=17.14,GOOGL=12.62,KO=10.86,BAC=9.20 --prices trader/prices.json
+    python3 size.py --targets my-weights.json --budget 5000 --write --prices trader/prices.json
     python3 size.py --weights ... --whole-shares --prices trader/prices.json
+
+  The config's "fractional" is false by default, which means whole shares, so
+  weights mode needs prices (trader/prices.json, or --prices). Set
+  "fractional": true in your config to split by dollar amounts without prices.
 
   1. cash buffer   budget x cash_buffer_pct stays in cash, never invested
   2. weights       renormalised to 100 over the stocks you keep (blocked
@@ -805,6 +809,10 @@ def run_plan(a, cfg):
         pf = read_json(a.portfolio, "portfolio")
         cash = _f(pf.get("cash")) if isinstance(pf, dict) else None
     s = size_trade(plan, cfg, a.budget, limit, price, cash, today)
+    if not s["max_loss_per_trade_usd"]:
+        notes.append("NO max loss limit: max_loss_per_trade_usd is %s in the config, and 0 or null means off, "
+                     "not zero. This size risks %s at the stop. Set a positive number to cap it."
+                     % (cfg.get("max_loss_per_trade_usd"), money(s["max_loss"])))
     order = bracket_order(s)
     if order and a.write:
         src = "trader/plan.json (%s %s %s)" % (s["symbol"], s["setup"] or "plan", s["date"] or today)

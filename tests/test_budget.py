@@ -241,6 +241,29 @@ class PlanRules(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertNotIn("Traceback", err)
 
+    def test_a_zero_loss_cap_is_called_out_not_silent(self):
+        """0 means off, not zero shares: the plan report must say there is no loss limit."""
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "plan.json")
+            with open(p, "w") as fh:
+                json.dump(plan(), fh)
+            c = os.path.join(d, "config.json")
+            with open(CFG) as fh:
+                conf = json.load(fh)
+            for off in (0, None):
+                conf["max_loss_per_trade_usd"] = off
+                with open(c, "w") as fh:
+                    json.dump(conf, fh)
+                code, text, _ = run(["--plan", p, "--config", c, "--portfolio", os.path.join(d, "none"),
+                                     "--now", NOW])
+                self.assertEqual(code, 0)
+                self.assertIn("NO max loss limit", text)
+            conf["max_loss_per_trade_usd"] = 50
+            with open(c, "w") as fh:
+                json.dump(conf, fh)
+            code, text, _ = run(["--plan", p, "--config", c, "--portfolio", os.path.join(d, "none"), "--now", NOW])
+            self.assertNotIn("NO max loss limit", text)
+
 
 class WeightsMode(unittest.TestCase):
     """v1's split, kept behind --weights / --targets: $5,000, 10% cash, 25% cap."""

@@ -400,6 +400,9 @@ def check(orders, cfg, portfolio=None, prices=None, state=None, today=None, now=
     seen = set()
     results = []
     batch_entries, batch_loss = 0, 0.0
+    if c.get("require_stop", True) and not _f(c.get("max_loss_per_trade_usd")):
+        top_warn.append("NO max loss limit: max_loss_per_trade_usd is %r, and 0 or null means off, not zero. "
+                        "Set a positive number to cap the loss at the stop." % c.get("max_loss_per_trade_usd"))
     if not c.get("paper", True):
         top_warn.append("LIVE account (\"paper\": false): these orders use real money")
     top_warn.extend(win_warns)

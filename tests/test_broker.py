@@ -303,5 +303,55 @@ class Flow(unittest.TestCase):
         self.assertNotIn("Traceback", err)
 
 
+    def test_a_risk_pass_goes_stale(self):
+        """A PASS from 10:15 must not make the order READY at 15:50: the entry window and prices moved."""
+        self.assertEqual(self.run_risk(), 0)
+        code, text, _ = run(self.args("show", "--index", "1", now="2026-10-19 10:29"))
+        self.assertEqual(code, 0)                       # 14 minutes old: still fresh
+        self.assertIn("READY: trader-risk PASS", text)
+        for late in ("2026-10-19 10:31", "2026-10-19 15:50"):
+            code, text, _ = run(self.args("show", "--index", "1", now=late))
+            self.assertEqual(code, 1, late)
+            self.assertIn("NOT READY: the risk check is", text)
+            self.assertIn("minutes old (run at 10:15 New York)", text)
+            self.assertNotIn("Reply \"yes\"", text)
+            code, _, err = run(self.args("approve", "--index", "1", "--reply", "yes", now=late))
+            self.assertEqual(code, 1, late)
+            self.assertIn("not ready", err)
+        self.assertEqual(self.run_risk(now="2026-10-19 15:50"), 1)   # and a fresh check blocks it: past 15:30
+
+    def test_a_risk_file_without_a_time_still_works(self):
+        self.assertEqual(self.run_risk(), 0)
+        with open(self.risk) as fh:
+            doc = json.load(fh)
+        del doc["now_new_york"]
+        with open(self.risk, "w") as fh:
+            json.dump(doc, fh)
+        code, text, _ = run(self.args("show", "--index", "1", now="2026-10-19 15:50"))
+        self.assertIn("READY: trader-risk PASS", text)
+
+    def test_fill_side_is_case_insensitive_and_checked(self):
+        pf = {"cash": 5000, "positions": [{"ticker": "TSLA", "shares": 8, "lots": [
+            {"id": "TSLA-1", "date": "2026-10-16", "shares": 8, "cost": 2900.0}]}]}
+        with open(self.pf, "w") as fh:
+            json.dump(pf, fh)
+        out = ticket.apply_fill(self.pf, {}, "TSLA", "BUY", 3, 364.0, TODAY)      # was booked as a sell
+        self.assertEqual(out["cash"], 5000 - 1092.0)
+        self.assertEqual(out["positions"][0]["shares"], 11.0)
+        with self.assertRaises(ticket.TicketError):
+            ticket.apply_fill(self.pf, {}, "TSLA", "hold", 1, 364.0, TODAY)
+        ticket.log_fill(self.state, ticket.parse_now(NOW), TODAY, "TSLA", "BUY", 3, 364.0)
+        self.assertEqual(self.state_doc()["orders"][-1]["side"], "buy")
+
+    def test_lot_ids_stay_unique_after_a_lot_is_sold(self):
+        cfg = {"budget": 10000}
+        for side, qty, date in (("buy", 5, "2026-10-10"), ("buy", 5, "2026-10-11"),
+                                ("sell", 5, "2026-10-12"), ("buy", 5, "2026-10-13")):
+            pf = ticket.apply_fill(self.pf, cfg, "AAA", side, qty, 10, date)
+        ids = [l["id"] for l in pf["positions"][0]["lots"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(ids, ["AAA-2", "AAA-3"])
+
+
 if __name__ == "__main__":
     unittest.main()
